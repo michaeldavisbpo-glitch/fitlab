@@ -53,113 +53,161 @@ export async function POST(request: NextRequest) {
 
     let bostaTrackingNumber: string | null = null;
 
-    // 1. Push the COD shipment to Bosta
-    const bostaApiKey = process.env.BOSTA_API_KEY;
-    if (!bostaApiKey) {
-      console.error("Bosta API Key is missing in environment variables.");
+    // 1. Save the order in Supabase FIRST. If this fails, nothing else that makes
+    //    it look like a placed order (Bosta shipment, customer email) happens.
+    const supabaseUrl = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || "";
+    let supabaseHost = "(not set)";
+    try {
+      if (supabaseUrl) supabaseHost = new URL(supabaseUrl).host;
+    } catch {
+      supabaseHost = "(invalid URL)";
+    }
+    console.log(
+      `[orders] Supabase host: ${supabaseHost}; SUPABASE_SERVICE_ROLE_KEY set: ${Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY)}`
+    );
+
+    const supabase = getSupabaseAdmin();
+    let orderId: number | null = null;
+
+    if (!supabase) {
+      console.error("[orders] Supabase admin client not configured; order NOT saved.");
     } else {
-      // Always send Cairo cityId regardless of what customer typed (owner email flags this)
-      const cityId = "FceDyHXwpSYYF9zGW"; // Cairo
-      const districtName = "Maadi";
-
-      const nameParts = name.split(/\s+/);
-      const firstName = nameParts[0] || "";
-      const lastName = nameParts.slice(1).join(" ") || ".";
-
-      const bostaPayload = {
-        type: 10, // Delivery
-        cod: totalPrice,
-        receiver: { firstName, lastName, phone },
-        dropOffAddress: {
-          cityId,
-          districtName,
-          firstLine: `Customer city: ${city} - ${address}`,
-        },
-        specs: {
-          packageDetails: {
-            itemsCount: 1,
-            description: `${productName} (${product.id})`,
-          },
-        },
-        notes: `Customer city: ${city}`,
-      };
-
       try {
-        const bostaResponse = await fetch("https://app.bosta.co/api/v2/deliveries?apiVersion=1", {
-          method: "POST",
-          headers: {
-            Authorization: bostaApiKey,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(bostaPayload),
-        });
+        const { data, error } = await supabase
+          .from("orders")
+          .insert([
+            {
+              customer_name: name,
+              customer_email: email,
+              phone,
+              address,
+              city,
+              product_name: productName,
+              size: null,
+              color: null,
+              price: totalPrice,
+              payment_method: paymentMethod,
+              bosta_tracking_number: null,
+            },
+          ])
+          .select("id")
+          .single();
 
-        if (!bostaResponse.ok) {
-          const errorText = await bostaResponse.text();
-          console.error(`Bosta API returned status ${bostaResponse.status}:`, errorText);
+        if (error) {
+          console.error("[orders] Supabase insert error:", {
+            message: error.message,
+            code: error.code,
+            details: error.details,
+            hint: error.hint,
+          });
         } else {
-          const bostaData = await bostaResponse.json();
-          bostaTrackingNumber = bostaData.data?.trackingNumber || bostaData.trackingNumber || null;
-          console.log("Successfully pushed to Bosta. Tracking #:", bostaTrackingNumber);
+          orderId = data?.id ?? null;
+          console.log("[orders] Order saved to Supabase. id:", orderId);
         }
-      } catch (bostaErr) {
-        console.error("Failed to push to Bosta:", bostaErr);
+      } catch (supabaseErr) {
+        console.error("[orders] Supabase insert threw:", supabaseErr);
       }
     }
 
-    // 2. Store order in Supabase, then decrement stock (tracked under size = 0)
-    const supabase = getSupabaseAdmin();
-    if (supabase) {
-      try {
-        const { error } = await supabase.from("orders").insert([
-          {
-            customer_name: name,
-            customer_email: email,
-            phone,
-            address,
-            city,
-            product_name: productName,
-            size: null,
-            color: null,
-            price: totalPrice,
-            payment_method: paymentMethod,
-            bosta_tracking_number: bostaTrackingNumber,
+    const saved = orderId !== null;
+
+    if (saved && supabase) {
+      // 2. Push the COD shipment to Bosta (only for saved orders)
+      const bostaApiKey = process.env.BOSTA_API_KEY;
+      if (!bostaApiKey) {
+        console.error("Bosta API Key is missing in environment variables.");
+      } else {
+        // Always send Cairo cityId regardless of what customer typed (owner email flags this)
+        const cityId = "FceDyHXwpSYYF9zGW"; // Cairo
+        const districtName = "Maadi";
+
+        const nameParts = name.split(/\s+/);
+        const firstName = nameParts[0] || "";
+        const lastName = nameParts.slice(1).join(" ") || ".";
+
+        const bostaPayload = {
+          type: 10, // Delivery
+          cod: totalPrice,
+          receiver: { firstName, lastName, phone },
+          dropOffAddress: {
+            cityId,
+            districtName,
+            firstLine: `Customer city: ${city} - ${address}`,
           },
-        ]);
+          specs: {
+            packageDetails: {
+              itemsCount: 1,
+              description: `${productName} (${product.id})`,
+            },
+          },
+          notes: `Customer city: ${city}`,
+        };
 
-        if (error) {
-          console.error("Supabase insertion error:", error);
-        } else {
-          try {
-            const { error: rpcError } = await supabase.rpc("decrement_stock", {
-              p_product_id: product.id,
-              p_size: INVENTORY_SIZE,
-            });
+        try {
+          const bostaResponse = await fetch("https://app.bosta.co/api/v2/deliveries?apiVersion=1", {
+            method: "POST",
+            headers: {
+              Authorization: bostaApiKey,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify(bostaPayload),
+          });
 
-            if (rpcError) {
-              // Fallback if the RPC function does not exist
-              const { data: inventoryItem } = await supabase
-                .from("inventory")
-                .select("stock")
-                .eq("product_id", product.id)
-                .eq("size", INVENTORY_SIZE)
-                .maybeSingle();
+          if (!bostaResponse.ok) {
+            const errorText = await bostaResponse.text();
+            console.error(`Bosta API returned status ${bostaResponse.status}:`, errorText);
+          } else {
+            const bostaData = await bostaResponse.json();
+            bostaTrackingNumber = bostaData.data?.trackingNumber || bostaData.trackingNumber || null;
+            console.log("Successfully pushed to Bosta. Tracking #:", bostaTrackingNumber);
+          }
+        } catch (bostaErr) {
+          console.error("Failed to push to Bosta:", bostaErr);
+        }
+      }
 
-              if (inventoryItem) {
-                const updatedStock = Math.max(0, inventoryItem.stock - 1);
-                await supabase
-                  .from("inventory")
-                  .update({ stock: updatedStock })
-                  .eq("product_id", product.id)
-                  .eq("size", INVENTORY_SIZE);
-              }
-            }
-          } catch (stockErr) {
-            console.error("Error decrementing inventory stock:", stockErr);
+      if (bostaTrackingNumber) {
+        const { error: trackErr } = await supabase
+          .from("orders")
+          .update({ bosta_tracking_number: bostaTrackingNumber })
+          .eq("id", orderId);
+        if (trackErr) {
+          console.error("[orders] Failed to save Bosta tracking number:", {
+            message: trackErr.message,
+            code: trackErr.code,
+            details: trackErr.details,
+            hint: trackErr.hint,
+          });
+        }
+      }
+
+      // Decrement stock (tracked under size = 0)
+      try {
+        const { error: rpcError } = await supabase.rpc("decrement_stock", {
+          p_product_id: product.id,
+          p_size: INVENTORY_SIZE,
+        });
+
+        if (rpcError) {
+          // Fallback if the RPC function does not exist
+          const { data: inventoryItem } = await supabase
+            .from("inventory")
+            .select("stock")
+            .eq("product_id", product.id)
+            .eq("size", INVENTORY_SIZE)
+            .maybeSingle();
+
+          if (inventoryItem) {
+            const updatedStock = Math.max(0, inventoryItem.stock - 1);
+            await supabase
+              .from("inventory")
+              .update({ stock: updatedStock })
+              .eq("product_id", product.id)
+              .eq("size", INVENTORY_SIZE);
           }
         }
-      } catch (supabaseErr) {
-        console.error("Failed to store order in Supabase:", supabaseErr);
+      } catch (stockErr) {
+        console.error("Error decrementing inventory stock:", stockErr);
       }
     }
 
@@ -187,9 +235,14 @@ export async function POST(request: NextRequest) {
       try {
         const html = `
           ${wrapperStart}
-            <p style="background-color: #fef3c7; border: 1px solid #fde68a; color: #92400e; padding: 12px; border-radius: 6px; font-weight: bold; margin-top: 0; margin-bottom: 20px;">
+            ${
+              saved
+                ? ""
+                : `<p style="background-color: #fee2e2; border: 1px solid #fca5a5; color: #991b1b; padding: 12px; border-radius: 6px; font-weight: bold; margin-top: 0; margin-bottom: 20px;">Order could NOT be saved to the database. No Bosta shipment was created and the customer was told the order failed. Contact the customer to complete it.</p>`
+            }
+            ${saved ? `<p style="background-color: #fef3c7; border: 1px solid #fde68a; color: #92400e; padding: 12px; border-radius: 6px; font-weight: bold; margin-top: 0; margin-bottom: 20px;">
               تم إنشاء الشحنة في بوسطة بمدينة القاهرة. المدينة التي كتبها العميل: ${e.city}. عدّل المدينة في بوسطة لو مش القاهرة.
-            </p>
+            </p>` : ""}
             <h2 style="color: ${ACCENT}; border-bottom: 2px solid #f3f4f6; padding-bottom: 10px; margin-top: 0;">طلب جديد</h2>
             <p style="color: #6b7280; font-size: 14px;"><strong>وقت الطلب:</strong> ${escapeHtml(new Date().toLocaleString("en-GB", { timeZone: "Africa/Cairo" }))}</p>
 
@@ -220,7 +273,7 @@ export async function POST(request: NextRequest) {
         await resend.emails.send({
           from,
           to: notificationEmail,
-          subject: `طلب جديد - ${name}`,
+          subject: saved ? `طلب جديد - ${name}` : `[NOT SAVED] طلب جديد - ${name}`,
           html,
         });
       } catch (emailErr) {
@@ -228,6 +281,13 @@ export async function POST(request: NextRequest) {
       }
     } else {
       console.warn("RESEND_API_KEY, ORDER_FROM_EMAIL or NOTIFICATION_EMAIL is missing; owner email skipped.");
+    }
+
+    if (!saved) {
+      return NextResponse.json(
+        { success: false, message: "تعذر تسجيل طلبك. حاول مرة أخرى أو تواصل معنا." },
+        { status: 500 }
+      );
     }
 
     // 3b. Customer confirmation
