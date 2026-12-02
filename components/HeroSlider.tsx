@@ -16,8 +16,6 @@ export interface HeroSlide {
   text?: string;
   overlay?: string;
   href?: string;
-  /** Product photo has a solid (non-transparent) background: show it as a rounded card with a soft shadow. */
-  productCard?: boolean;
 }
 
 export const fitlabSlides: HeroSlide[] = [
@@ -25,33 +23,29 @@ export const fitlabSlides: HeroSlide[] = [
     id: "fat-busters",
     name: "فات باسترز",
     bg: "/bck1.png",
-    product: "/fatbuster.jpg",
+    product: "/fatbuster.png",
     href: "/product/fat-busters",
-    productCard: true,
   },
   {
     id: "fat-attack",
     name: "فات أتاك",
     bg: "/bck2.png",
-    product: "/fatattack.jpg",
+    product: "/fatattack.png",
     href: "/product/fat-attack",
-    productCard: true,
   },
   {
     id: "fito-shape",
     name: "فيتوشيب",
     bg: "/bck3.png",
-    product: "/fitoshape.jpg",
+    product: "/fitoshape.png",
     href: "/product/fito-shape",
-    productCard: true,
   },
   {
     id: "curvy-plus",
     name: "كيرفي بلس",
     bg: "/bck4.png",
-    product: "/curvyplus.jpg",
+    product: "/curvyplus.png",
     href: "/product/curvy-plus",
-    productCard: true,
   },
 ];
 
@@ -439,20 +433,8 @@ export default function HeroSlider({
 
               {/* Product Layer (CSS Centered Wrapper) */}
               {productSrc && (
-                <div
-                  className={`absolute left-1/2 -translate-x-1/2 -translate-y-1/2 aspect-square pointer-events-none z-10 ${
-                    slide.productCard
-                      ? "top-[44%] md:top-[42%] h-[56%] md:h-[60%] max-w-[80vw]"
-                      : "top-[48%] md:top-1/2 h-[115%] md:h-[105%] max-w-[95vw]"
-                  }`}
-                >
-                  <div
-                    className={`slide-product w-full h-full relative ${
-                      slide.productCard
-                        ? "rounded-3xl overflow-hidden bg-white shadow-[0_25px_60px_-15px_rgba(0,0,0,0.45)] ring-1 ring-white/40"
-                        : ""
-                    }`}
-                  >
+                <div className="absolute top-[42%] left-1/2 -translate-x-1/2 -translate-y-1/2 h-[66%] max-w-[85vw] aspect-square pointer-events-none z-10">
+                  <div className="slide-product w-full h-full relative">
                     {slide.href ? (
                       <Link
                         href={slide.href}
@@ -473,7 +455,7 @@ export default function HeroSlider({
                           alt={slide.name}
                           fill
                           sizes="(max-width: 768px) 80vw, 40vw"
-                          className={slide.productCard ? "object-cover" : "object-contain drop-shadow-2xl"}
+                          className="object-contain drop-shadow-2xl"
                           priority={i === 0}
                         />
                       </Link>
@@ -483,7 +465,7 @@ export default function HeroSlider({
                         alt={slide.name}
                         fill
                         sizes="(max-width: 768px) 80vw, 40vw"
-                        className={slide.productCard ? "object-cover" : "object-contain drop-shadow-2xl"}
+                        className="object-contain drop-shadow-2xl"
                         priority={i === 0}
                       />
                     )}

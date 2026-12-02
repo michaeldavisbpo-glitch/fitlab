@@ -3,30 +3,18 @@
 import { useEffect, useRef, useState } from "react";
 import { Users } from "lucide-react";
 import { t } from "@/lib/i18n";
+import { CUSTOMERS_COUNT } from "@/lib/config";
 
 const DURATION_MS = 1800;
 
 export default function CustomersCounter() {
-  const [target, setTarget] = useState<number | null>(null);
+  const target = CUSTOMERS_COUNT;
   const [display, setDisplay] = useState(0);
   const sectionRef = useRef<HTMLElement>(null);
   const startedRef = useRef(false);
 
   useEffect(() => {
-    let cancelled = false;
-    fetch("/api/customers-count")
-      .then((r) => (r.ok ? r.json() : { count: null }))
-      .then((d: { count: number | null }) => {
-        if (!cancelled && typeof d.count === "number" && d.count > 0) setTarget(d.count);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (target === null || !sectionRef.current) return;
+    if (!sectionRef.current) return;
     const el = sectionRef.current;
     let raf = 0;
 
@@ -62,9 +50,6 @@ export default function CustomersCounter() {
       cancelAnimationFrame(raf);
     };
   }, [target]);
-
-  // Nothing to show until there is a real number.
-  if (target === null) return null;
 
   return (
     <section ref={sectionRef} className="bg-brand-soft py-14">
