@@ -27,7 +27,6 @@ function CheckoutForm() {
 
   const [formData, setFormData] = useState({
     name: "",
-    email: "",
     phone: "",
     address: "",
     city: "",
@@ -79,7 +78,6 @@ function CheckoutForm() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: formData.name,
-          email: formData.email,
           phone: formData.phone,
           address: formData.address,
           city: formData.city,
@@ -162,10 +160,6 @@ function CheckoutForm() {
                 <div>
                   <label htmlFor="name" className="block text-sm font-medium text-gray-700 mb-1">{t.checkout.name}</label>
                   <input required type="text" id="name" name="name" autoComplete="name" value={formData.name} onChange={handleInputChange} className={inputClass} />
-                </div>
-                <div>
-                  <label htmlFor="email" className="block text-sm font-medium text-gray-700 mb-1">{t.checkout.email}</label>
-                  <input required type="email" id="email" name="email" dir="ltr" autoComplete="email" value={formData.email} onChange={handleInputChange} className={`${inputClass} text-start`} />
                 </div>
                 <div>
                   <label htmlFor="phone" className="block text-sm font-medium text-gray-700 mb-1">{t.checkout.phone}</label>

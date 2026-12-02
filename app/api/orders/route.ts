@@ -41,7 +41,7 @@ export async function POST(request: NextRequest) {
 
     const product = products.find((p) => p.id === productId);
 
-    if (!name || !email || !phone || !address || !city || !product) {
+    if (!name || !phone || !address || !city || !product) {
       return NextResponse.json({ success: false, message: "بيانات ناقصة. راجع الحقول وحاول مرة أخرى." }, { status: 400 });
     }
 
@@ -78,7 +78,7 @@ export async function POST(request: NextRequest) {
           .insert([
             {
               customer_name: name,
-              customer_email: email,
+              customer_email: email || null,
               phone,
               address,
               city,
@@ -114,9 +114,8 @@ export async function POST(request: NextRequest) {
     if (saved && supabase) {
       // 2. Push the COD shipment to Bosta (only for saved orders)
       const bostaApiKey = process.env.BOSTA_API_KEY;
-      if (!bostaApiKey) {
-        console.error("Bosta API Key is missing in environment variables.");
-      } else {
+      // Bosta is optional: without BOSTA_API_KEY this step is skipped silently.
+      if (bostaApiKey) {
         // Always send Cairo cityId regardless of what customer typed (owner email flags this)
         const cityId = "FceDyHXwpSYYF9zGW"; // Cairo
         const districtName = "Maadi";
@@ -211,7 +210,7 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // 3. Emails via Resend
+    // 3. Emails via Resend (optional: skipped silently if any Resend env var is missing)
     const resendKey = process.env.RESEND_API_KEY;
     const fromEmail = process.env.ORDER_FROM_EMAIL;
     const notificationEmail = process.env.NOTIFICATION_EMAIL;
@@ -250,7 +249,7 @@ export async function POST(request: NextRequest) {
             <table style="width: 100%; border-collapse: collapse;">
               ${row("الاسم:", e.name)}
               ${row("الموبايل:", e.phone)}
-              ${row("البريد:", e.email)}
+              ${email ? row("البريد:", e.email) : ""}
               ${row("المدينة:", e.city)}
               ${row("العنوان:", e.address)}
             </table>
@@ -279,8 +278,6 @@ export async function POST(request: NextRequest) {
       } catch (emailErr) {
         console.error("Failed to send owner notification email:", emailErr);
       }
-    } else {
-      console.warn("RESEND_API_KEY, ORDER_FROM_EMAIL or NOTIFICATION_EMAIL is missing; owner email skipped.");
     }
 
     if (!saved) {
