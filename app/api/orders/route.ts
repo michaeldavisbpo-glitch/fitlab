@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from "next/server";
 import { Resend } from "resend";
 import { products, INVENTORY_SIZE } from "@/lib/products";
 import { SHIPPING_FEE, SITE_NAME } from "@/lib/config";
-import { DIR, formatPrice } from "@/lib/i18n";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 
 const ACCENT = "#e3368a";
@@ -20,14 +19,6 @@ function clean(value: unknown, max = 300): string {
   return typeof value === "string" ? value.trim().slice(0, max) : "";
 }
 
-function row(label: string, value: string, highlight = false) {
-  return `
-    <tr>
-      <td style="padding: 6px 0; color: #6b7280; width: 140px;">${label}</td>
-      <td style="padding: 6px 0; font-weight: bold; color: ${highlight ? ACCENT : "#111827"};">${value}</td>
-    </tr>`;
-}
-
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
@@ -37,6 +28,7 @@ export async function POST(request: NextRequest) {
     const address = clean(body.address, 500);
     const city = clean(body.city, 120);
     const productId = clean(body.productId, 100);
+    const variant = clean(body.variant ?? body.size, 60);
     const paymentMethod = "COD"; // Cash on delivery is the only payment method.
 
     const product = products.find((p) => p.id === productId);
@@ -83,7 +75,7 @@ export async function POST(request: NextRequest) {
               address,
               city,
               product_name: productName,
-              size: null,
+              size: variant || null,
               color: null,
               price: totalPrice,
               payment_method: paymentMethod,
@@ -210,76 +202,6 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // 3. Emails via Resend (optional: skipped silently if any Resend env var is missing)
-    const resendKey = process.env.RESEND_API_KEY;
-    const fromEmail = process.env.ORDER_FROM_EMAIL;
-    const notificationEmail = process.env.NOTIFICATION_EMAIL;
-    const resend = resendKey ? new Resend(resendKey) : null;
-    const from = fromEmail ? `${SITE_NAME} <${fromEmail}>` : "";
-
-    const e = {
-      name: escapeHtml(name),
-      phone: escapeHtml(phone),
-      city: escapeHtml(city),
-      address: escapeHtml(address),
-      email: escapeHtml(email),
-      product: escapeHtml(productName),
-      tracking: escapeHtml(bostaTrackingNumber),
-    };
-
-    const wrapperStart = `<div dir="${DIR}" style="font-family: Tahoma, Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #eee; border-radius: 8px; text-align: ${DIR === "rtl" ? "right" : "left"};">`;
-
-    // 3a. Owner notification
-    if (resend && from && notificationEmail) {
-      try {
-        const html = `
-          ${wrapperStart}
-            ${
-              saved
-                ? ""
-                : `<p style="background-color: #fee2e2; border: 1px solid #fca5a5; color: #991b1b; padding: 12px; border-radius: 6px; font-weight: bold; margin-top: 0; margin-bottom: 20px;">Order could NOT be saved to the database. No Bosta shipment was created and the customer was told the order failed. Contact the customer to complete it.</p>`
-            }
-            ${saved ? `<p style="background-color: #fef3c7; border: 1px solid #fde68a; color: #92400e; padding: 12px; border-radius: 6px; font-weight: bold; margin-top: 0; margin-bottom: 20px;">
-              تم إنشاء الشحنة في بوسطة بمدينة القاهرة. المدينة التي كتبها العميل: ${e.city}. عدّل المدينة في بوسطة لو مش القاهرة.
-            </p>` : ""}
-            <h2 style="color: ${ACCENT}; border-bottom: 2px solid #f3f4f6; padding-bottom: 10px; margin-top: 0;">طلب جديد</h2>
-            <p style="color: #6b7280; font-size: 14px;"><strong>وقت الطلب:</strong> ${escapeHtml(new Date().toLocaleString("en-GB", { timeZone: "Africa/Cairo" }))}</p>
-
-            <h3 style="color: #1f2937; border-bottom: 1px solid #f3f4f6; padding-bottom: 5px; margin-top: 25px;">بيانات العميل</h3>
-            <table style="width: 100%; border-collapse: collapse;">
-              ${row("الاسم:", e.name)}
-              ${row("الموبايل:", e.phone)}
-              ${email ? row("البريد:", e.email) : ""}
-              ${row("المدينة:", e.city)}
-              ${row("العنوان:", e.address)}
-            </table>
-
-            <h3 style="color: #1f2937; border-bottom: 1px solid #f3f4f6; padding-bottom: 5px; margin-top: 25px;">المنتج</h3>
-            <table style="width: 100%; border-collapse: collapse;">
-              ${row("المنتج:", e.product)}
-              ${row("سعر المنتج:", formatPrice(itemPrice))}
-              ${row("الشحن:", formatPrice(shippingFee))}
-              ${row("الإجمالي:", formatPrice(totalPrice), true)}
-            </table>
-
-            <h3 style="color: #1f2937; border-bottom: 1px solid #f3f4f6; padding-bottom: 5px; margin-top: 25px;">الدفع والشحن</h3>
-            <table style="width: 100%; border-collapse: collapse;">
-              ${row("طريقة الدفع:", "الدفع عند الاستلام")}
-              ${bostaTrackingNumber ? row("رقم تتبع بوسطة:", e.tracking, true) : ""}
-            </table>
-          </div>`;
-
-        await resend.emails.send({
-          from,
-          to: notificationEmail,
-          subject: saved ? `طلب جديد - ${name}` : `[NOT SAVED] طلب جديد - ${name}`,
-          html,
-        });
-      } catch (emailErr) {
-        console.error("Failed to send owner notification email:", emailErr);
-      }
-    }
-
     if (!saved) {
       return NextResponse.json(
         { success: false, message: "تعذر تسجيل طلبك. حاول مرة أخرى أو تواصل معنا." },
@@ -287,52 +209,23 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 3b. Customer confirmation
-    if (resend && from && email) {
-      try {
-        const trackingNote = bostaTrackingNumber
-          ? `<p>تم تسجيل طلبك للشحن مع بوسطة. رقم التتبع: <strong style="color: ${ACCENT};">${e.tracking}</strong></p>`
-          : "";
-
-        const html = `
-          ${wrapperStart}
-            <h2 style="color: #111827; margin-top: 0;">شكراً لطلبك من ${SITE_NAME}!</h2>
-            <p>أهلاً ${e.name}،</p>
-            <p>استلمنا طلبك وبنجهزه. ده ملخص الطلب:</p>
-
-            <h3 style="color: #374151; border-bottom: 1px solid #eee; padding-bottom: 5px; margin-top: 25px;">ملخص الطلب</h3>
-            <table style="width: 100%; border-collapse: collapse;">
-              ${row("المنتج:", e.product)}
-              ${row("سعر المنتج:", formatPrice(itemPrice))}
-              ${row("الشحن:", formatPrice(shippingFee))}
-              ${row("الإجمالي:", formatPrice(totalPrice))}
-              ${row("طريقة الدفع:", "الدفع عند الاستلام")}
-            </table>
-
-            <h3 style="color: #374151; border-bottom: 1px solid #eee; padding-bottom: 5px; margin-top: 25px;">بيانات التوصيل</h3>
-            <table style="width: 100%; border-collapse: collapse;">
-              ${row("المدينة:", e.city)}
-              ${row("العنوان:", e.address)}
-            </table>
-
-            <p>هيتم شحن طلبك قريباً، وهتدفع المبلغ نقداً عند الاستلام.</p>
-            ${trackingNote}
-
-            <p style="margin-top: 30px; border-top: 1px solid #eee; padding-top: 20px; font-size: 14px; color: #6b7280;">
-              لو عندك أي سؤال، رد على الإيميل ده مباشرة.
-            </p>
-          </div>`;
-
-        await resend.emails.send({
-          from,
-          to: email,
-          subject: `تأكيد طلبك من ${SITE_NAME}`,
-          html,
-        });
-      } catch (customerEmailErr) {
-        console.error("Failed to send customer confirmation email:", customerEmailErr);
-      }
-    }
+    // 3. Owner notification via Resend. Never blocks or breaks the order.
+    await sendOwnerNotification({
+      orderId,
+      name,
+      phone,
+      address,
+      city,
+      productName,
+      quantity: 1,
+      variant,
+      subtotal: itemPrice,
+      shippingFee,
+      total: totalPrice,
+      paymentMethod: "Cash on delivery (COD)",
+      bostaTrackingNumber,
+      orderedAt: new Date(),
+    });
 
     return NextResponse.json({
       success: true,
@@ -342,5 +235,97 @@ export async function POST(request: NextRequest) {
   } catch (error: unknown) {
     console.error("Error processing order in API route:", error);
     return NextResponse.json({ success: false, message: "حدث خطأ. حاول مرة أخرى." }, { status: 500 });
+  }
+}
+
+type OwnerNotification = {
+  orderId: number | null;
+  name: string;
+  phone: string;
+  address: string;
+  city: string;
+  productName: string;
+  quantity: number;
+  variant: string;
+  subtotal: number;
+  shippingFee: number;
+  total: number;
+  paymentMethod: string;
+  bostaTrackingNumber: string | null;
+  orderedAt: Date;
+};
+
+const egp = (value: number) => `${value.toLocaleString("en-US")} EGP`;
+
+async function sendOwnerNotification(order: OwnerNotification) {
+  const apiKey = process.env.RESEND_API_KEY;
+  const notificationEmail = process.env.NOTIFICATION_EMAIL;
+  const fromEmail = process.env.ORDER_FROM_EMAIL;
+
+  if (!apiKey || !notificationEmail || !fromEmail) {
+    console.warn(
+      "[orders] Owner email skipped: RESEND_API_KEY, NOTIFICATION_EMAIL or ORDER_FROM_EMAIL is not set."
+    );
+    return;
+  }
+
+  try {
+    const resend = new Resend(apiKey);
+    const from = fromEmail.includes("<") ? fromEmail : `${SITE_NAME} <${fromEmail}>`;
+    const orderTime = order.orderedAt.toLocaleString("en-GB", { timeZone: "Africa/Cairo" }) + " (Cairo)";
+
+    const rows: [string, string, boolean?][] = [
+      ["Order ID", order.orderId !== null ? `#${order.orderId}` : "-"],
+      ["Time of order", orderTime],
+      ["Customer name", order.name],
+      ["Phone", order.phone],
+      ["Address", order.address],
+      ["City", order.city],
+      ["Product", order.productName],
+      ["Quantity", String(order.quantity)],
+      ...(order.variant ? [["Size / variant", order.variant] as [string, string]] : []),
+      ["Subtotal", egp(order.subtotal)],
+      ["Shipping fee", egp(order.shippingFee)],
+      ["Total", egp(order.total), true],
+      ["Payment method", order.paymentMethod],
+      ...(order.bostaTrackingNumber
+        ? [["Bosta tracking #", order.bostaTrackingNumber] as [string, string]]
+        : []),
+    ];
+
+    const html = `
+      <div style="font-family: Arial, Helvetica, sans-serif; max-width: 560px; margin: 0 auto; padding: 24px; border: 1px solid #e5e7eb; border-radius: 8px; color: #111827;">
+        <h2 style="margin: 0 0 4px; color: ${ACCENT};">New ${escapeHtml(SITE_NAME)} order</h2>
+        <p style="margin: 0 0 20px; color: #6b7280; font-size: 14px;">A customer just placed an order. Details below.</p>
+        <table style="width: 100%; border-collapse: collapse; font-size: 14px;">
+          ${rows
+            .map(
+              ([label, value, highlight]) => `
+          <tr>
+            <td style="padding: 8px 0; border-bottom: 1px solid #f3f4f6; color: #6b7280; width: 150px; vertical-align: top;">${escapeHtml(label)}</td>
+            <td style="padding: 8px 0; border-bottom: 1px solid #f3f4f6; font-weight: bold; color: ${highlight ? ACCENT : "#111827"};">${escapeHtml(value)}</td>
+          </tr>`
+            )
+            .join("")}
+        </table>
+      </div>`;
+
+    const { error } = await resend.emails.send({
+      from,
+      to: notificationEmail,
+      subject: `New ${SITE_NAME} order - ${order.name} - ${order.total.toLocaleString("en-US")} EGP`,
+      html,
+    });
+
+    if (error) {
+      console.error("[orders] Failed to send owner notification email:", error.message);
+    } else {
+      console.log("[orders] Owner notification email sent for order", order.orderId);
+    }
+  } catch (err) {
+    console.error(
+      "[orders] Failed to send owner notification email:",
+      err instanceof Error ? err.message : err
+    );
   }
 }
