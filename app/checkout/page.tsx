@@ -9,6 +9,7 @@ import { motion } from "framer-motion";
 import Link from "next/link";
 import ReturnsModal from "@/components/ReturnsModal";
 import { SHIPPING_FEE } from "@/lib/config";
+import { buildTikTokEventParams } from "@/lib/tiktok";
 import { t, formatPrice, IS_RTL } from "@/lib/i18n";
 
 const inputClass =
@@ -34,22 +35,8 @@ function CheckoutForm() {
 
   useEffect(() => {
     if (!product) return;
-    window.ttq?.track("InitiateCheckout", {
-      content_type: "product",
-      content_id: product.id,
-      content_name: product.name,
-      value: Number(product.price),
-      currency: "EGP",
-      contents: [
-        {
-          content_id: product.id,
-          content_name: product.name,
-          content_type: "product",
-          quantity: 1,
-          price: Number(product.price),
-        },
-      ],
-    });
+    // One entry per item being checked out (checkout currently holds a single product, qty 1).
+    window.ttq?.track("InitiateCheckout", buildTikTokEventParams([{ product, quantity: 1 }]));
   }, [product]);
 
   if (!product) {
@@ -88,23 +75,8 @@ function CheckoutForm() {
 
       const data = await response.json();
       if (response.ok && data.success) {
-        const orderTotal = product.price + SHIPPING_FEE;
-        window.ttq?.track("Purchase", {
-          content_type: "product",
-          content_id: product.id,
-          content_name: product.name,
-          contents: [
-            {
-              content_id: product.id,
-              content_name: product.name,
-              content_type: "product",
-              quantity: 1,
-              price: Number(product.price),
-            },
-          ],
-          value: Number(orderTotal),
-          currency: "EGP",
-        });
+        // Fires only after the order API succeeds; value = price x qty + shipping.
+        window.ttq?.track("Purchase", buildTikTokEventParams([{ product, quantity: 1 }], SHIPPING_FEE));
 
         setIsSuccess(true);
       } else {

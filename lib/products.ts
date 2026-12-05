@@ -15,11 +15,14 @@ export interface Product {
   sizes: number[];
   isBestseller?: boolean;
   soldOut?: boolean;
+  /** SKU in the TikTok catalog. When unset, tracking falls back to `id`. */
+  tiktokId?: string;
 }
 
 export const products: Product[] = [
   {
     id: "fat-busters",
+    tiktokId: "1",
     name: "فات باسترز – جولدن لاين",
     description:
       "مكمل غذائي من Golden Line لدعم التحكم في الوزن وتقليل الشهية. 30 كبسولة بتركيز 1200 مجم تكفي شهر.",
@@ -37,6 +40,7 @@ export const products: Product[] = [
   },
   {
     id: "fat-attack",
+    tiktokId: "2",
     name: "فات أتاك",
     description: "كبسولات بخلاصة الصمغ العربي لدعم حرق الدهون وتقليل الشهية، إصدار جديد.",
     bullets: ["خلاصة الصمغ العربي", "تقليل الشهية", "دعم حرق الدهون"],

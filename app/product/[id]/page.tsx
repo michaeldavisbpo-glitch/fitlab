@@ -11,6 +11,7 @@ import ReturnsModal from "@/components/ReturnsModal";
 import Collapsible from "@/components/Collapsible";
 import { getSupabaseClient, supabase } from "@/lib/supabaseClient";
 import { SHIPPING_FEE } from "@/lib/config";
+import { buildTikTokEventParams } from "@/lib/tiktok";
 import { t, formatPrice, IS_RTL } from "@/lib/i18n";
 
 function BulletList({ items }: { items: string[] }) {
@@ -39,22 +40,7 @@ export default function ProductPage() {
 
   useEffect(() => {
     if (!product) return;
-    window.ttq?.track("ViewContent", {
-      content_type: "product",
-      content_id: product.id,
-      content_name: product.name,
-      value: Number(product.price),
-      currency: "EGP",
-      contents: [
-        {
-          content_id: product.id,
-          content_name: product.name,
-          content_type: "product",
-          quantity: 1,
-          price: Number(product.price),
-        },
-      ],
-    });
+    window.ttq?.track("ViewContent", buildTikTokEventParams([{ product, quantity: 1 }]));
   }, [product]);
 
   useEffect(() => {
@@ -96,22 +82,7 @@ export default function ProductPage() {
       return;
     }
 
-    window.ttq?.track("AddToCart", {
-      content_type: "product",
-      content_id: product.id,
-      content_name: product.name,
-      value: Number(product.price),
-      currency: "EGP",
-      contents: [
-        {
-          content_id: product.id,
-          content_name: product.name,
-          content_type: "product",
-          quantity: 1,
-          price: Number(product.price),
-        },
-      ],
-    });
+    window.ttq?.track("AddToCart", buildTikTokEventParams([{ product, quantity: 1 }]));
 
     router.push(`/checkout?${new URLSearchParams({ productId: product.id }).toString()}`);
   };
